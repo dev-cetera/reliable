@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## [0.8.0]
+
+- feat: a failed read the user never noticed is a warning, not an error
+- A server error status (a 401, a 504) logs a warning when the cache answered. It is an error only when nothing was cached, or on a NETWORK_ONLY read. An empty cached list does not count as an answer.
+- New CacheStrategy.NETWORK_REFRESH: a network read by a caller already showing the cached answer. readCacheFirst refreshes with it, so a failed background refresh logs a warning too. An exhaustive switch over CacheStrategy needs the new case.
+- A malformed answer or a bug is still always an error.
+
+
 ## [0.7.0]
 
 - feat: SyncEngine closes cleanly, counts sends before they go, and says when to retry
