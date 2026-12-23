@@ -12,7 +12,7 @@
 An offline-first, secure data repository for Flutter. You bring a `NetworkAdapter` (any REST-ish HTTP client) and pick a `StorageAdapter` (Sembast, sqflite, or SharedPreferences); `ReliableRepository` glues them together into an optimistic-write, cache-first read pipeline with retry, exponential backoff, AES-256 at rest, and a durable sync queue that survives app restarts.
 
 - **Optimistic writes.** Mutations land in RAM + disk immediately and are queued for sync; the UI never blocks on the network.
-- **Cache-first reads.** Four `CacheStrategy` modes (`cacheOrElseNetwork`, `networkOrElseCache`, `cacheOnly`, `networkOnly`) give you the right freshness vs. responsiveness trade-off per call.
+- **Cache-first reads.** Five `CacheStrategy` modes (`CACHE_OR_ELSE_NETWORK`, `NETWORK_OR_ELSE_CACHE`, `CACHE_ONLY`, `NETWORK_ONLY`, `NETWORK_REFRESH`) give you the right freshness vs. responsiveness trade-off per call.
 - **Server-push integration.** `applyServerChange` / `applyServerDelete` let SSE/WebSocket handlers feed into the same cache without enqueueing fake actions.
 - **AES-256 at rest.** Pluggable `ReliableEncryption` interface; the bundled `ReliableAesEncryption` uses a random IV per write.
 - **User-scoped queueing.** Set the active user and pending actions for other users are skipped until that user is active again.
@@ -108,7 +108,7 @@ final answer = await readListCacheFirst(
 // or NETWORK (nothing usable was cached, so it read network-first).
 ```
 
-A failed background refresh is already logged by the repository and leaves the cached answer showing; an error thrown by `apply` in the background is logged with `Log.err`.
+The background refresh reads with `NETWORK_REFRESH`. When it fails, the repository has already logged it (a warning, or an error for a malformed answer or a bug) and the cached answer stays showing; an error thrown by `apply` in the background is logged with `Log.err`.
 
 ## Local-first sync (`SyncEngine`)
 

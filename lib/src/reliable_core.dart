@@ -88,6 +88,12 @@ enum CacheStrategy {
 
   /// Network only. Never reads from cache (still writes to it).
   NETWORK_ONLY,
+
+  /// [NETWORK_ONLY], for a caller that is already showing the cached answer
+  /// and only wants a newer one (the background half of `readCacheFirst`).
+  /// A failure still throws, but it cost the user nothing, so it is logged
+  /// like a failed read the cache answered.
+  NETWORK_REFRESH,
 }
 
 /// HTTP Request Methods.

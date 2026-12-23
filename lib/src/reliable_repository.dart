@@ -194,26 +194,33 @@ class ReliableRepository {
     });
   }
 
-  /// Whether [error] must be logged with `Log.err` even when the cache
-  /// answers instead, because it will not go away by itself:
-  /// - the answer could not be read (a malformed body, see [_parseResponse]);
-  /// - a bug (an [Error]);
-  /// - the server answered, with an error status (a [ReliableNetworkException]
-  ///   carrying a `statusCode`: a 401, a 5xx). Only a request that got no
-  ///   answer at all (offline, a dropped connection, a timeout) is the
-  ///   expected, user-invisible case that drops to `Log.alert`.
-  static bool _isBadAnswerOrBug(Object error) {
-    if (error is FormatException || error is Error) return true;
-    return error is ReliableNetworkException && error.statusCode != null;
-  }
-
-  /// Whether [error] says the request got no answer at all (a
-  /// [ReliableNetworkException] without a `statusCode`: offline, a dropped
-  /// connection, a timeout, a request the adapter chose not to send). That is
-  /// the expected state of an offline-first app, not a bug, so it is logged
-  /// with `Log.alert` whether or not the cache could answer instead.
-  static bool _gotNoAnswer(Object error) {
-    return error is ReliableNetworkException && error.statusCode == null;
+  /// Logs a failed read at the level it deserves.
+  ///
+  /// `Log.alert` (a warning) when the failure is expected or cost the user
+  /// nothing:
+  /// - the request got no answer at all (a [ReliableNetworkException] without
+  ///   a `statusCode`: offline, a dropped connection, a timeout, a request
+  ///   the adapter chose not to send), the normal state of an offline-first
+  ///   app, whether or not the cache could answer instead;
+  /// - [hasCachedAnswer]: the caller has a cached answer to show, so a server
+  ///   that answered with an error status (a 401, a 504) was not noticed.
+  ///
+  /// `Log.err` otherwise, and always for a malformed answer (a
+  /// [FormatException], see [_parseResponse]) or a bug (an [Error]): no retry
+  /// fixes those, so a cached answer must not hide them.
+  static void _logFailedRead(
+    String message,
+    Object error, {
+    required bool hasCachedAnswer,
+  }) {
+    final gotNoAnswer =
+        error is ReliableNetworkException && error.statusCode == null;
+    final isMalformedOrBug = error is FormatException || error is Error;
+    if (gotNoAnswer || (hasCachedAnswer && !isMalformedOrBug)) {
+      Log.alert(message);
+    } else {
+      Log.err(message);
+    }
   }
 
   void _audit(String event, [Map<String, dynamic>? details]) {
@@ -391,11 +398,11 @@ class ReliableRepository {
       }
 
       if (strategy != CacheStrategy.NETWORK_OR_ELSE_CACHE) {
-        if (_gotNoAnswer(error)) {
-          Log.alert(threw);
-        } else {
-          Log.err(threw);
-        }
+        _logFailedRead(
+          threw,
+          error,
+          hasCachedAnswer: strategy == CacheStrategy.NETWORK_REFRESH,
+        );
         audit(servedFromCache: false);
         rethrow;
       }
@@ -407,14 +414,12 @@ class ReliableRepository {
         audit(servedFromCache: false);
         rethrow;
       }
-      // The cache answered, so the caller got a result: a warning, not an
-      // error. Unless the answer itself was malformed, which no retry fixes.
-      final served = '$threw — served ${cached.length} from cache';
-      if (_isBadAnswerOrBug(error)) {
-        Log.err(served);
-      } else {
-        Log.alert(served);
-      }
+      // An empty list is nothing to show, so it does not count as an answer.
+      _logFailedRead(
+        '$threw — served ${cached.length} from cache',
+        error,
+        hasCachedAnswer: cached.isNotEmpty,
+      );
       audit(servedFromCache: true);
       return cached;
     }
@@ -514,15 +519,13 @@ class ReliableRepository {
           strategy == CacheStrategy.NETWORK_OR_ELSE_CACHE && cached != null;
       final message = 'fetchOne $collection/$id $endpoint threw '
           '(${error.runtimeType}): $error — '
-          'cached=${cached != null}';
-      // The cache answered, so the caller got a result: a warning, not an
-      // error. Unless the answer itself was malformed, which no retry fixes.
-      if (_gotNoAnswer(error) ||
-          (servedFromCache && !_isBadAnswerOrBug(error))) {
-        Log.alert(message);
-      } else {
-        Log.err(message);
-      }
+          'strategy=$strategy cached=${cached != null}';
+      _logFailedRead(
+        message,
+        error,
+        hasCachedAnswer:
+            servedFromCache || strategy == CacheStrategy.NETWORK_REFRESH,
+      );
       _audit('REPO_FETCH_ONE_THREW', {
         'collection': collection,
         'id': id,

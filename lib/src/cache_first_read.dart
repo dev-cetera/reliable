@@ -103,10 +103,10 @@ Future<void> _refresh<T>({
 }) async {
   final T fresh;
   try {
-    fresh = await read(CacheStrategy.NETWORK_ONLY);
+    fresh = await read(CacheStrategy.NETWORK_REFRESH);
   } catch (_) {
-    // `ReliableRepository` has logged it (a warning for no answer, an error
-    // for a bad one), and the cached answer is already showing.
+    // `ReliableRepository` has logged it (a warning, or an error for a
+    // malformed answer or a bug), and the cached answer is already showing.
     return;
   }
   try {

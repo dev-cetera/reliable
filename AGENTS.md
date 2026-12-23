@@ -59,7 +59,7 @@ The previous name `offline_queue` shared a Sembast store with any app collection
 
 ### Log levels on the read path
 
-A request that got no answer at all (a `ReliableNetworkException` without a `statusCode`) logs `Log.alert`, cached or not, propagated or not: offline is expected. Otherwise a failed request the cache answered (`NETWORK_OR_ELSE_CACHE`) logs `Log.alert`; `Log.err` when nothing answered, the error propagates, the server answered with an error status, or the error is a `FormatException`/`Error` (a malformed answer or a bug — retrying will not fix it). A good read whose cache write throws returns normally and logs `Log.alert` + `REPO_CACHE_WRITE_FAILED`. Host apps promote `Log.err` to crash reporting, so don't raise these levels casually.
+A request that got no answer at all (a `ReliableNetworkException` without a `statusCode`) logs `Log.alert`, cached or not, propagated or not: offline is expected. Otherwise a failed request, an error status included, logs `Log.alert` when the caller has a cached answer: one served by `NETWORK_OR_ELSE_CACHE` (an empty list is not an answer), or one already showing (`NETWORK_REFRESH`, the background half of `readCacheFirst`). It logs `Log.err` when nothing answered, when the error propagates from any other strategy, or when it is a `FormatException`/`Error` (a malformed answer or a bug: retrying will not fix it, so the cache must not hide it). `_logFailedRead` is the one place that decides. A good read whose cache write throws returns normally and logs `Log.alert` + `REPO_CACHE_WRITE_FAILED`. Host apps promote `Log.err` to crash reporting, so don't raise these levels casually.
 
 ### `_parseResponse` never guesses
 

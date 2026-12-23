@@ -4,8 +4,9 @@
 //     a read is in flight stops that read's answer landing in the cache,
 //     even when the reset arrives part-way through a multi-step write;
 //   * a read the cache answered after a failed request logs a warning
-//     (Log.alert), not an error, unless the answer was malformed or the
-//     server answered with an error status;
+//     (Log.alert), not an error, whatever status the server answered with,
+//     unless the answer was malformed; a NETWORK_REFRESH, whose caller is
+//     already showing the cached answer, logs the same way;
 //   * a good read whose cache copy cannot be saved is still a good read,
 //     with the failed save logged as a warning on its own;
 //   * the list parser knows `{items: [...]}` and refuses an unknown shape
@@ -240,7 +241,7 @@ void main() {
       expect(logsTagged(#err, 'fetch items'), isEmpty);
     });
 
-    test('fetch: a server error status served from cache stays an error',
+    test('fetch: a server error status served from cache is an alert',
         () async {
       storage.docs[_kItems] = {
         'a': {'id': 'a'},
@@ -255,8 +256,23 @@ void main() {
         strategy: CacheStrategy.NETWORK_OR_ELSE_CACHE,
       );
       expect(out.single['id'], 'a');
+      expect(logsTagged(#alert, 'fetch items /items threw'), hasLength(1));
+      expect(logsTagged(#err, 'fetch items /items threw'), isEmpty);
+    });
+
+    test('fetch: a server error status over an empty cache is an error',
+        () async {
+      network.error = const ReliableNetworkException(
+        message: 'server error',
+        statusCode: 500,
+      );
+      final out = await repo.fetch(
+        _kItems,
+        '/items',
+        strategy: CacheStrategy.NETWORK_OR_ELSE_CACHE,
+      );
+      expect(out, isEmpty);
       expect(logsTagged(#err, 'fetch items /items threw'), hasLength(1));
-      expect(logsTagged(#alert, 'fetch items /items threw'), isEmpty);
     });
 
     test('fetch: no answer with nothing to fall back to is still an alert',
@@ -307,6 +323,89 @@ void main() {
       expect(miss, isNull);
       expect(logsTagged(#alert, 'fetchOne items/b'), hasLength(1));
       expect(logsTagged(#err, 'fetchOne items/b'), isEmpty);
+    });
+
+    test('fetchOne: a server error status served from cache is an alert',
+        () async {
+      storage.docs[_kItems] = {
+        'a': {'id': 'a'},
+      };
+      network.error = const ReliableNetworkException(
+        message: 'gateway timeout',
+        statusCode: 504,
+      );
+      final hit = await repo.fetchOne(
+        _kItems,
+        '/items/a',
+        id: 'a',
+        strategy: CacheStrategy.NETWORK_OR_ELSE_CACHE,
+      );
+      expect(hit!['id'], 'a');
+      expect(logsTagged(#alert, 'fetchOne items/a'), hasLength(1));
+      expect(logsTagged(#err, 'fetchOne items/a'), isEmpty);
+    });
+
+    test('fetchOne: NETWORK_ONLY stays an error though a copy is cached',
+        () async {
+      storage.docs[_kItems] = {
+        'a': {'id': 'a'},
+      };
+      network.error = const ReliableNetworkException(
+        message: 'gateway timeout',
+        statusCode: 504,
+      );
+      await expectLater(
+        repo.fetchOne(
+          _kItems,
+          '/items/a',
+          id: 'a',
+          strategy: CacheStrategy.NETWORK_ONLY,
+        ),
+        throwsA(isA<ReliableNetworkException>()),
+      );
+      expect(logsTagged(#err, 'fetchOne items/a'), hasLength(1));
+    });
+
+    test('a failed background refresh of a shown answer is an alert', () async {
+      storage.docs[_kItems] = {
+        'a': {'id': 'a'},
+      };
+      network.error = const ReliableNetworkException(
+        message: 'gateway timeout',
+        statusCode: 504,
+      );
+      final one = await readOneCacheFirst(
+        what: 'one item',
+        read: (strategy) =>
+            repo.fetchOne(_kItems, '/items/a', id: 'a', strategy: strategy),
+        apply: (_) {},
+      );
+      await one.refreshed;
+      final list = await readListCacheFirst(
+        what: 'items',
+        read: (strategy) => repo.fetch(_kItems, '/items', strategy: strategy),
+        apply: (_) {},
+      );
+      await list.refreshed;
+      expect(one.source, CacheFirstSource.CACHE);
+      expect(list.source, CacheFirstSource.CACHE);
+      expect(logsTagged(#alert, 'fetchOne items/a'), hasLength(1));
+      expect(logsTagged(#alert, 'fetch items /items threw'), hasLength(1));
+      expect(logs.where((item) => item.tags.contains(#err)), isEmpty);
+    });
+
+    test('a malformed background refresh is an error', () async {
+      storage.docs[_kItems] = {
+        'a': {'id': 'a'},
+      };
+      network.next = {'unknown': <Object>[]};
+      final list = await readListCacheFirst(
+        what: 'items',
+        read: (strategy) => repo.fetch(_kItems, '/items', strategy: strategy),
+        apply: (_) {},
+      );
+      await list.refreshed;
+      expect(logsTagged(#err, 'FormatException'), hasLength(1));
     });
 
     test('fetchOne: a server error on a cache miss is an error', () async {
